@@ -7,7 +7,7 @@ My personal CLI for coding agents (Cursor, Claude Code, Codex). Each command giv
 Requires Node 22.18+ and [`gh`](https://cli.github.com/) signed in with `gh auth login`.
 
 ```bash
-git clone <repo-url> ~/Work/Personal/cli-q
+git clone https://github.com/satejbidvai/cli-q.git ~/Work/Personal/cli-q
 mkdir -p ~/.local/bin
 ln -sfn ~/Work/Personal/cli-q/bin/cli-q ~/.local/bin/cli-q
 cli-q --help
@@ -22,7 +22,7 @@ Agents use the tool only when their global instructions name it. Add these lines
   - PRs, checks and review threads: `cli-q pr|threads|comment|reply|resolve`. To wait for CI: `cli-q pr --wait`
   - Branch vs the default branch, and worktrees: `cli-q branch|wt`
   - Jira tickets and Harness CI failures: `cli-q jira [KEY]`, `cli-q harness <link from cli-q pr>`
-  - Past Cursor and Claude Code sessions: `cli-q history <regex>`
+  - Past agent sessions (Cursor, Claude Code, Codex, OpenCode): `cli-q history <regex>`
 ```
 
 ## Commands
@@ -51,10 +51,16 @@ These commands run `executor call`, the CLI that ships with the Executor desktop
 
 ### Sessions
 
-- **history**: Search past Cursor and Claude Code sessions of the current repo by what the user asked, or with `--tools`, by what the agent ran.
+- **history**: Search past Cursor, Claude Code, Codex and OpenCode sessions of the current repo by what the user asked, or with `--tools`, by what the agent ran.
 
 ## Local development
 
 This repo is the source of truth. `~/.local/bin/cli-q` is a symlink to `bin/cli-q`, so edits here are instantly live. Node runs the `.mts` files directly, with no build step.
 
 To add a command, write a `Command` (see `src/lib.mts`) in its group file under `src/`, and add the group to `COMMANDS` in `src/main.mts`. Then update this README and the pointer lines in `~/AGENTS.md`: agents do not find a command that the pointer does not name.
+
+Each command gives short output for agents, supports `--json` and `--help`, exits with 0 or 1, and adds no dependencies.
+
+## Retro
+
+To find new commands, give [`RETRO.md`](RETRO.md) to an agent. It runs `scripts/retro.mts` to count the commands and tools that repeat across all sessions, and then turns the best candidates into commands.
