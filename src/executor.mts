@@ -162,25 +162,39 @@ function search(jql: string, limit: number): Output {
   return { data: { issues, more, savedTo }, text: lines.join('\n') }
 }
 
-const jira: Command = {
-  name: 'jira',
-  summary: 'Jira tickets (summary, status, links, description, comments) or a JQL search, via Executor',
-  usage: 'jira [KEY...] [--jql query] [-n 20]',
+const EXECUTOR_HELP = 'Read-only. Runs `executor call` with the Executor desktop app CLI.'
+
+const jiraSearch: Command = {
+  name: 'jira search',
+  summary: 'Jira issues that match a JQL query, one per line, via Executor',
+  usage: 'jira search <jql...> [-n 20]',
+  help: [
+    '-n sets the most to return (1 to 100). Quote the JQL, or pass it as several words.',
+    `The whole reply is saved under ${SAVE_DIR}; the path is the last line.`,
+    EXECUTOR_HELP,
+    'Replaces: Executor search + describe + execute of atlassian searchjiraissuesusingjql.'
+  ],
+  options: { n: { type: 'string', short: 'n' } },
+  run(positionals, values): Output {
+    const jql = positionals.join(' ').trim()
+    if (!jql) throw new UsageError('jira search needs a JQL query')
+    const limit = Number(option(values, 'n') ?? 20)
+    if (!Number.isInteger(limit) || limit < 1 || limit > 100) throw new UsageError('-n must be 1 to 100')
+    return search(jql, limit)
+  }
+}
+
+const jiraView: Command = {
+  name: 'jira view',
+  summary: 'Jira tickets: summary, status, links, description and last comments, via Executor',
+  usage: 'jira view [KEY...]',
   help: [
     `No KEY: the ${JIRA_PROJECTS.join('/')}-<n> key in the current branch name.`,
     `Shows the last ${SHOWN_COMMENTS} comments. The whole reply is saved under ${SAVE_DIR}; the path is the last line.`,
-    '--jql lists matching issues, one per line. -n sets the most to return.',
-    'Read-only. Runs `executor call` with the Executor desktop app CLI.',
-    'Replaces: Executor search + describe + execute of atlassian getjiraissue / searchjiraissuesusingjql.'
+    EXECUTOR_HELP,
+    'Replaces: Executor search + describe + execute of atlassian getjiraissue.'
   ],
-  options: { jql: { type: 'string' }, n: { type: 'string', short: 'n' } },
-  run(positionals, values): Output {
-    const jql = option(values, 'jql')
-    if (jql) {
-      const limit = Number(option(values, 'n') ?? 20)
-      if (!Number.isInteger(limit) || limit < 1 || limit > 100) throw new UsageError('-n must be 1 to 100')
-      return search(jql, limit)
-    }
+  run(positionals): Output {
     const keys = positionals.length ? positionals : [branchKey()]
     for (const key of keys) if (!ISSUE_KEY.test(key)) throw new UsageError(`not a Jira key: ${key}`)
     const tickets = keys.map(key => ticket(key.toUpperCase()))
@@ -229,22 +243,22 @@ function stepLog(step: string, value: Json): StepLog {
   return { step, lines, totalLines: num(get(value, 'total_lines')) || lines.length }
 }
 
-const harness: Command = {
-  name: 'harness',
+const harnessLogs: Command = {
+  name: 'harness logs',
   summary: 'Why a Harness CI run failed: failed steps and the end of each failed log, via Executor',
-  usage: 'harness <execution-url> [--lines 40] [--grep regex]',
+  usage: 'harness logs <execution-url> [--lines 40] [--grep regex]',
   help: [
-    'Takes the Harness link from a FAIL line of `cli-q pr`. Any Harness execution link form works.',
+    'Takes the Harness link of a CI_FAILED line (cli-q pr watch) or a FAIL line (cli-q pr view). Any link form works.',
     'Prints the run status, every failed step, and the last --lines lines of each failed step log.',
     '--grep prints the matching lines (with line numbers) instead of the last lines.',
     '  Vitest failures: --grep " FAIL |Test Files|Tests  |AssertionError|Error:"',
     `Harness returns the last 200 lines of each failed step. The whole reply is saved under ${SAVE_DIR}.`,
-    'Slow: Harness takes 30-60 s. Read-only. Runs `executor call` with the Executor desktop app CLI.',
+    `Slow: Harness takes 30-60 s. ${EXECUTOR_HELP}`,
     'Replaces: Executor search + describe + harness_diagnose / harness_get execution_log + regex over logs.'
   ],
   options: { lines: { type: 'string' }, grep: { type: 'string' } },
   run(positionals, values): Output {
-    if (!positionals[0]) throw new UsageError('harness needs an execution link')
+    if (!positionals[0]) throw new UsageError('harness logs needs an execution link')
     const { url, executionId } = harnessUrl(positionals[0])
     const count = Number(option(values, 'lines') ?? 40)
     if (!Number.isInteger(count) || count < 1) throw new UsageError('--lines must be a positive integer')
@@ -301,4 +315,4 @@ const harness: Command = {
   }
 }
 
-export const executorCommands = [jira, harness]
+export const executorCommands = [jiraView, jiraSearch, harnessLogs]

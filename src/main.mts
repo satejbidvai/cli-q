@@ -5,28 +5,45 @@ import { githubCommands } from './github.mts'
 import { type Command, UsageError } from './lib.mts'
 import { sessionCommands } from './session.mts'
 
+/** Every command is `<noun> <verb>`, e.g. `pr view`. */
 const COMMANDS: Command[] = [...githubCommands, ...gitCommands, ...executorCommands, ...sessionCommands]
+const NOUNS = new Set(COMMANDS.map(command => command.name.split(' ')[0]))
 
-function overview(): string {
+const listing = (commands: Command[]): string[] =>
+  commands.map(command => `  ${command.usage}\n      ${command.summary}`)
+
+function overview(noun?: string): string {
+  const commands = noun ? COMMANDS.filter(command => command.name.startsWith(`${noun} `)) : COMMANDS
   return [
-    'cli-q <command> [args] [--json] [--help]   (run inside the repo you are asking about)',
-    ...COMMANDS.map(command => `  ${command.usage}\n      ${command.summary}`)
+    `cli-q ${noun ?? '<noun>'} <verb> [args] [--json] [--help]   (run inside the repo you are asking about)`,
+    ...listing(commands)
   ].join('\n')
 }
 
 const commandHelp = (command: Command): string =>
   [`cli-q ${command.usage} [--json]`, command.summary, ...command.help].join('\n')
 
+const isHelp = (arg: string | undefined): boolean => arg === 'help' || arg === '--help' || arg === '-h'
+
 async function main(argv: string[]): Promise<number> {
-  const [name, ...rest] = argv
-  if (!name || name === 'help' || name === '--help' || name === '-h') {
-    const target = COMMANDS.find(command => command.name === rest[0])
-    console.log(target ? commandHelp(target) : overview())
+  if (!argv[0] || isHelp(argv[0])) {
+    const [noun, verb] = argv.slice(1)
+    const target = COMMANDS.find(command => command.name === `${noun} ${verb}`)
+    console.log(target ? commandHelp(target) : overview(noun && NOUNS.has(noun) ? noun : undefined))
     return 0
   }
-  const command = COMMANDS.find(candidate => candidate.name === name)
+  const [noun, verb, ...rest] = argv
+  if (!NOUNS.has(noun)) {
+    console.error(`unknown command: ${noun}\n${overview()}`)
+    return 1
+  }
+  if (!verb || isHelp(verb)) {
+    console.log(overview(noun))
+    return 0
+  }
+  const command = COMMANDS.find(candidate => candidate.name === `${noun} ${verb}`)
   if (!command) {
-    console.error(`unknown command: ${name}\n${overview()}`)
+    console.error(`unknown command: ${noun} ${verb}\n${overview(noun)}`)
     return 1
   }
   let json = false

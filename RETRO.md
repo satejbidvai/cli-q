@@ -11,7 +11,7 @@ A retro finds the work that agents repeat across sessions and turns it into `cli
    ```
 
    The script reads the sessions of that period from all agents (Cursor, Claude Code, Codex, OpenCode), in all projects. The first line shows the session count per agent; if an agent shows 0 but you used it, its format changed and its source in `src/session.mts` needs a fix. It prints three groups: shell commands, MCP tools and file reads. Each row shows the number of sessions, the number of calls, the number of projects, the signature and one example. Rows with `(cli-q)` already use `cli-q`. Add `--json` for the full data.
-2. For each row that does not use `cli-q`, read some of the sessions behind it with `cli-q history --tools <regex>` (run from `~` to search all projects). Find the question that the agent tried to answer.
+2. For each row that does not use `cli-q`, read some of the sessions behind it with `cli-q history search --tools <regex>` (run from `~` to search all projects). Find the question that the agent tried to answer.
 3. Keep a candidate only if all of these are true:
    - It is not specific to one repo. A command that only one repo needs goes in that repo.
    - It replaces two or more tool calls, or it removes a lookup that agents often get wrong.

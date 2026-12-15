@@ -365,18 +365,18 @@ export function parseSession(session: Session): Parsed {
 }
 
 const history: Command = {
-  name: 'history',
+  name: 'history search',
   summary: `Search past ${AGENTS.join(', ')} sessions for this repo by what the user asked (or, --tools, what was run)`,
-  usage: `history <regex> [--tools] [--agent ${AGENTS.join('|')}] [-n 15]`,
+  usage: `history search <regex> [--tools] [--agent ${AGENTS.join('|')}] [-n 15]`,
   help: [
     'Prints agent, session id, date, first ask, and the matching snippet, newest first.',
-    'Claude slash commands match as `/name args` (e.g. history "pr-review.*18072").',
-    'A regex that starts with - goes after --, with all options before it: history --tools -n 50 -- "--attach".',
+    'Claude slash commands match as `/name args` (e.g. history search "pr-review.*18072").',
+    'A regex that starts with - goes after --, with all options before it: history search --tools -n 50 -- "--attach".',
     'Cite a Cursor session to the user as [title](<session id>). Replaces: rg/python over transcript *.jsonl.'
   ],
   options: { tools: { type: 'boolean' }, agent: { type: 'string' }, n: { type: 'string', short: 'n' } },
   run(positionals, values) {
-    if (!positionals[0]) throw new UsageError('history needs a regex')
+    if (!positionals[0]) throw new UsageError('history search needs a regex')
     const pattern = new RegExp(positionals[0], 'i')
     const limit = Number(option(values, 'n') ?? 15)
     const agent = option(values, 'agent')

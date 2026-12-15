@@ -1,6 +1,9 @@
+import { mkdirSync, writeFileSync } from 'node:fs'
+import path from 'node:path'
 import {
   flag,
   get,
+  HOME,
   type Command,
   type Json,
   type Output,
@@ -66,14 +69,14 @@ interface Thread {
   outdated: boolean
   path: string
   line: number
-  comments: { id: number; author: string; body: string }[]
+  comments: { id: number; author: string; body: string; url: string }[]
 }
 
 const THREADS_QUERY = `query($owner: String!, $repo: String!, $number: Int!, $cursor: String) {
   repository(owner: $owner, name: $repo) { pullRequest(number: $number) {
     reviewThreads(first: 100, after: $cursor) { pageInfo { hasNextPage endCursor } nodes {
       id isResolved isOutdated path line originalLine
-      comments(first: 50) { nodes { databaseId author { login } body } } } } } } }`
+      comments(first: 50) { nodes { databaseId author { login } body url } } } } } } }`
 
 function fetchThreads(ref: PrRef): Thread[] {
   const [owner, repo] = ref.repo === '{owner}/{repo}' ? ['{owner}', '{repo}'] : ref.repo.split('/')
@@ -104,7 +107,8 @@ function fetchThreads(ref: PrRef): Thread[] {
         comments: list(get(node, 'comments', 'nodes')).map(comment => ({
           id: num(get(comment, 'databaseId')),
           author: str(get(comment, 'author', 'login')),
-          body: body(comment)
+          body: body(comment),
+          url: str(get(comment, 'url'))
         }))
       })
     }
@@ -113,39 +117,44 @@ function fetchThreads(ref: PrRef): Thread[] {
   }
 }
 
-const pr: Command = {
-  name: 'pr',
-  summary: 'PR header, checks, thread counts, files; --diff for the patch',
-  usage: 'pr [number|url] [--body] [--wait] [--diff [path-substring...]]',
+const repoArgs = (ref: PrRef): string[] => (ref.repo.includes('{') ? [] : ['--repo', ref.repo])
+
+const prDiff: Command = {
+  name: 'pr diff',
+  summary: 'The patch of a PR, optionally only some files',
+  usage: 'pr diff [number|url] [path-substring...]',
   help: [
-    'No number: the PR of the current branch.',
-    '--wait blocks until no check is pending or one fails (gh pr checks --watch --fail-fast), then prints the PR.',
-    '  Exits 1 when a check failed. It can take many minutes: give the shell a long timeout.',
-    '--diff prints the patch. Extra args keep only files whose path contains one of them.',
-    'Replaces: gh pr view --json ... + gh pr diff + gh pr checks [--watch] + sleep loops.'
+    'No number: the PR of the current branch. Path args keep only files whose path contains one of them.',
+    'Replaces: gh pr diff + filtering the patch by file.'
   ],
-  options: { body: { type: 'boolean' }, diff: { type: 'boolean' }, wait: { type: 'boolean' } },
-  run(positionals, values): Output {
+  run(positionals): Output {
     const ref = prRef(positionals.find(isPrRef))
     const filters = positionals.filter(arg => !isPrRef(arg))
-    const repoArgs = ref.repo.includes('{') ? [] : ['--repo', ref.repo]
-    if (flag(values, 'wait')) {
-      run('gh', ['pr', 'checks', ref.number, ...repoArgs, '--watch', '--fail-fast', '--interval', '30'], {
-        stdio: 'ignore'
-      })
-    }
-    if (flag(values, 'diff')) {
-      const patch = must('gh', ['pr', 'diff', ref.number, ...repoArgs])
-      const chunks = patch.split(/^(?=diff --git )/m)
-      const kept = filters.length ? chunks.filter(chunk => filters.some(f => chunk.split('\n')[0].includes(f))) : chunks
-      const text = kept.join('')
-      return { data: { number: Number(ref.number), diff: text }, text: text || 'no matching files' }
-    }
+    const patch = must('gh', ['pr', 'diff', ref.number, ...repoArgs(ref)])
+    const chunks = patch.split(/^(?=diff --git )/m)
+    const kept = filters.length ? chunks.filter(chunk => filters.some(f => chunk.split('\n')[0].includes(f))) : chunks
+    const text = kept.join('')
+    return { data: { number: Number(ref.number), diff: text }, text: text || 'no matching files' }
+  }
+}
+
+const prView: Command = {
+  name: 'pr view',
+  summary: 'PR header, labels, checks, thread counts and changed files',
+  usage: 'pr view [number|url] [--body]',
+  help: [
+    'No number: the PR of the current branch. Prints each failed or pending check with its link.',
+    'To wait for CI or reviews, use `cli-q pr watch`.',
+    'Replaces: gh pr view --json ... + gh pr checks + the reviewThreads GraphQL query.'
+  ],
+  options: { body: { type: 'boolean' } },
+  run(positionals, values): Output {
+    const ref = prRef(positionals[0])
     const view = gh(
       'pr',
       'view',
       ref.number,
-      ...repoArgs,
+      ...repoArgs(ref),
       '--json',
       'number,title,state,isDraft,reviewDecision,headRefName,headRefOid,baseRefName,additions,deletions,url,body,labels,files,statusCheckRollup'
     )
@@ -170,7 +179,7 @@ const pr: Command = {
       `checks: ${tally('pass')} pass, ${tally('fail')} fail, ${tally('pending')} pending`,
       ...checks.filter(check => check.state === 'fail').map(check => `  FAIL ${check.name} ${check.url}`),
       ...checks.filter(check => check.state === 'pending').map(check => `  PENDING ${check.name} ${check.url}`),
-      `threads: ${unresolved} unresolved / ${threads.length} (cli-q threads ${ref.number})`,
+      `threads: ${unresolved} unresolved / ${threads.length} (cli-q thread list ${ref.number})`,
       `files (${files.length}):`,
       ...files.map(file => `  +${file.additions} -${file.deletions} ${file.path}`)
     ]
@@ -191,8 +200,7 @@ const pr: Command = {
         threads: { unresolved, total: threads.length },
         files
       },
-      text: lines.join('\n'),
-      exitCode: flag(values, 'wait') && tally('fail') > 0 ? 1 : 0
+      text: lines.join('\n')
     }
   }
 }
@@ -250,17 +258,17 @@ const human = (item: Json): boolean => !str(get(item, 'user', 'login')).endsWith
 
 const lastLines = (text: string, count: number): string => text.split('\n').slice(-count).join('\n')
 
-const comment: Command = {
-  name: 'comment',
-  summary: 'One PR comment with its whole thread and diff hunk',
-  usage: 'comment <url|comment-id>',
+const threadView: Command = {
+  name: 'thread view',
+  summary: 'The whole thread of a PR comment, with its diff hunk',
+  usage: 'thread view <url|comment-id>',
   help: [
     'Takes a #discussion_r<id>, /changes#r<id>, #issuecomment-<id>, or #pullrequestreview-<id> URL, or a bare review-comment id.',
     'Replaces: gh api .../pulls/comments/<id> + listing the PR comments and filtering by in_reply_to_id.'
   ],
   run(positionals): Output {
     const arg = positionals[0]
-    if (!arg) throw new UsageError('comment needs a URL or id')
+    if (!arg) throw new UsageError('thread view needs a URL or id')
     const url = PR_URL.exec(arg)
     const repo = url ? `${url[1]}/${url[2]}` : '{owner}/{repo}'
     const issueId = ISSUE_COMMENT.exec(arg)?.[1]
@@ -325,14 +333,14 @@ const comment: Command = {
   }
 }
 
-const threads: Command = {
-  name: 'threads',
+const threadList: Command = {
+  name: 'thread list',
   summary: 'Unresolved review threads of a PR (GraphQL isResolved)',
-  usage: 'threads [number|url] [--all] [--reviews]',
+  usage: 'thread list [number|url] [--all] [--reviews]',
   help: [
     '--all adds resolved threads. --reviews adds review summaries and conversation comments (bots skipped).',
-    'Each thread starts with r<id>: pass it to `cli-q comment <id>` for the full thread and hunk,',
-    'or to `cli-q reply` / `cli-q resolve`.',
+    'Each thread starts with r<id>: pass it to `cli-q thread view <id>` for the full thread and hunk,',
+    'or to `cli-q thread reply` / `cli-q thread resolve`.',
     'Replaces: gh api pulls/<n>/comments + gh api graphql reviewThreads + ad-hoc python filters.'
   ],
   options: { all: { type: 'boolean' }, reviews: { type: 'boolean' } },
@@ -377,12 +385,12 @@ const threads: Command = {
   }
 }
 
-const reply: Command = {
-  name: 'reply',
+const threadReply: Command = {
+  name: 'thread reply',
   summary: 'Reply to a review thread; --resolve also resolves it',
-  usage: 'reply <url|comment-id> <body...> [--body-file path] [--resolve]',
+  usage: 'thread reply <url|comment-id> <body...> [--body-file path] [--resolve]',
   help: [
-    'Any comment id in the thread works, e.g. the r<id> from `cli-q threads`.',
+    'Any comment id in the thread works, e.g. the r<id> from `cli-q thread list`.',
     'Use --body-file for multi-line markdown, so the shell does not mangle backticks or quotes.',
     'Replaces: gh api -X POST pulls/<n>/comments/<id>/replies + the resolveReviewThread mutation.'
   ],
@@ -410,12 +418,12 @@ const reply: Command = {
   }
 }
 
-const resolve: Command = {
-  name: 'resolve',
+const threadResolve: Command = {
+  name: 'thread resolve',
   summary: 'Resolve the review thread of a comment; --undo reopens it',
-  usage: 'resolve <url|comment-id> [--undo]',
+  usage: 'thread resolve <url|comment-id> [--undo]',
   help: [
-    'Any comment id in the thread works, e.g. the r<id> from `cli-q threads`.',
+    'Any comment id in the thread works, e.g. the r<id> from `cli-q thread list`.',
     'Replaces: gh api graphql reviewThreads (to find the thread node id) + resolveReviewThread.'
   ],
   options: { undo: { type: 'boolean' } },
@@ -425,4 +433,159 @@ const resolve: Command = {
   }
 }
 
-export const githubCommands = [pr, comment, threads, reply, resolve]
+const PR_EVENTS = ['review.submitted', 'state.changed', 'head.changed', 'merge_conflict', 'check_suite.status.changed']
+  .map(event => `com.github.pull_request.${event}.v1`)
+  .join(',')
+
+class Watch {
+  readonly ref: PrRef
+  readonly url: string
+  private readonly me: string
+  private readonly statePath: string
+  private readonly seen: Set<string>
+
+  constructor(arg: string | undefined) {
+    const view = gh('pr', 'view', ...(arg ? [arg] : []), '--json', 'number,url')
+    this.url = str(get(view, 'url'))
+    const match = PR_URL.exec(this.url)
+    if (!match) throw new Error(`unexpected PR url: ${this.url}`)
+    this.ref = { repo: `${match[1]}/${match[2]}`, number: match[3] }
+    this.me = must('gh', ['api', 'user', '--jq', '.login']).trim()
+    const cache = path.join(process.env.XDG_CACHE_HOME ?? path.join(HOME, '.cache'), 'cli-q', 'watch')
+    mkdirSync(cache, { recursive: true })
+    this.statePath = path.join(cache, `${match[1]}_${match[2]}_${match[3]}.json`)
+    let seen: string[] = []
+    try {
+      seen = list(parseJson(readText(this.statePath))).map(str)
+    } catch {}
+    this.seen = new Set(seen)
+  }
+
+  save(): void {
+    writeFileSync(this.statePath, JSON.stringify([...this.seen].toSorted()))
+  }
+
+  private once(key: string, line: string, out: string[]): void {
+    if (this.seen.has(key)) return
+    this.seen.add(key)
+    out.push(line)
+  }
+
+  /** The events that were not yet reported. Own comments and resolved threads only mark as seen. */
+  snapshot(): string[] {
+    const out: string[] = []
+    const { repo, number } = this.ref
+    const view = gh('pr', 'view', number, '--repo', repo, '--json', 'state,headRefOid,mergeable')
+    const state = str(get(view, 'state'))
+    if (state === 'MERGED' || state === 'CLOSED') return [`${state} ${this.url}`]
+    const sha = str(get(view, 'headRefOid'))
+
+    for (const thread of fetchThreads(this.ref)) {
+      const where = thread.line ? `${thread.path}:${thread.line}` : thread.path
+      for (const c of thread.comments) {
+        const key = `c${c.id}`
+        if (thread.resolved || c.author === this.me) this.seen.add(key)
+        else this.once(key, `COMMENT ${c.author || 'ghost'} ${where} ${c.url} :: ${oneLine(c.body)}`, out)
+      }
+    }
+
+    for (const c of ghLines('api', '--paginate', `repos/${repo}/issues/${number}/comments`, '--jq', '.[]')) {
+      const author = str(get(c, 'user', 'login'))
+      const key = `i${num(get(c, 'id'))}`
+      if (author === this.me) this.seen.add(key)
+      else this.once(key, `COMMENT ${author} - ${str(get(c, 'html_url'))} :: ${oneLine(body(c))}`, out)
+    }
+
+    for (const r of ghLines('api', '--paginate', `repos/${repo}/pulls/${number}/reviews`, '--jq', '.[]')) {
+      const author = str(get(r, 'user', 'login'))
+      const reviewState = str(get(r, 'state'))
+      const text = oneLine(body(r))
+      const verdict = reviewState === 'APPROVED' || reviewState === 'CHANGES_REQUESTED'
+      const key = `r${num(get(r, 'id'))}`
+      if (author === this.me || !(verdict || (text && !author.endsWith('[bot]')))) this.seen.add(key)
+      else this.once(key, `REVIEW ${author} ${reviewState} ${str(get(r, 'html_url'))} :: ${text}`, out)
+    }
+
+    // gh pr checks exits non-zero while checks fail or wait, but still prints the JSON.
+    const raw = run('gh', ['pr', 'checks', number, '--repo', repo, '--json', 'name,bucket,link']).stdout
+    const checks = raw.trim() ? list(parseJson(raw)) : []
+    for (const c of checks) {
+      const bucket = str(get(c, 'bucket'))
+      const name = str(get(c, 'name'))
+      const link = str(get(c, 'link'))
+      if (bucket === 'fail' || bucket === 'cancel') this.once(`f${sha}:${name}:${link}`, `CI_FAILED ${name} ${link}`, out)
+    }
+    if (checks.length && checks.every(c => ['pass', 'skipping'].includes(str(get(c, 'bucket'))))) {
+      this.once(`g${sha}`, `CI_GREEN ${sha}`, out)
+    }
+
+    if (str(get(view, 'mergeable')) === 'CONFLICTING') this.once(`x${sha}`, `CONFLICT ${sha}`, out)
+    return out
+  }
+
+  /** Sleeps up to `seconds`, waking early on a GitHub event. Returns whether `gh event listen` works. */
+  async wait(seconds: number, listen: boolean): Promise<boolean> {
+    if (listen) {
+      const started = Date.now()
+      const result = run('gh', ['event', 'listen', '--resource', this.url, '--event', PR_EVENTS, '--timeout', `${seconds}s`])
+      if (result.status === 0 || result.status === 8) return true
+      seconds -= (Date.now() - started) / 1000
+      console.error(`watch: gh event listen unavailable, polling only: ${result.stderr.trim().slice(0, 160)}`)
+    }
+    await new Promise(resolve => setTimeout(resolve, Math.max(seconds, 0) * 1000))
+    return false
+  }
+}
+
+const prWatch: Command = {
+  name: 'pr watch',
+  summary: 'Block until a PR has news (comments, reviews, CI, conflicts, merge), print it, and exit',
+  usage: 'pr watch [number|url] [--timeout 300] [--interval 90] [--once]',
+  help: [
+    'No number: the PR of the current branch. Prints one event per line. Run it again after you handle them:',
+    '  COMMENT <author> <path:line|-> <url> :: <text>   new review-thread comment or PR comment',
+    '  REVIEW <author> <state> <url> :: <text>          review with a verdict or a human summary',
+    '  CI_FAILED <check> <url>                          a check failed on the head commit',
+    '  CI_GREEN <sha>                                   every check on the head commit passed',
+    '  CONFLICT <sha>                                   the branch conflicts with its base',
+    '  MERGED <url> / CLOSED <url>                      the PR is done; stop watching',
+    '  NO_EVENT                                         --timeout passed with no news; run again',
+    '  ERROR <message>                                  GitHub stayed unreachable (exit 1)',
+    'Each event prints once: ~/.cache/cli-q/watch remembers what was reported, so a new run or chat continues the watch.',
+    'The first run reports the open review comments that already exist.',
+    'Waits on `gh event listen`, and takes a snapshot every --interval seconds for commit statuses (Harness) and PR comments.',
+    'Give the shell a timeout above --timeout. Replaces: gh pr checks/view + gh api comments/reviews polling loops.'
+  ],
+  options: { timeout: { type: 'string' }, interval: { type: 'string' }, once: { type: 'boolean' } },
+  async run(positionals, values): Promise<Output> {
+    const watcher = new Watch(positionals[0])
+    const timeout = Number(option(values, 'timeout') ?? 300)
+    const interval = Number(option(values, 'interval') ?? 90)
+    const deadline = Date.now() + timeout * 1000
+    let listen = true
+    for (;;) {
+      let events: string[] = []
+      let error = ''
+      try {
+        events = watcher.snapshot()
+      } catch (caught) {
+        error = caught instanceof Error ? caught.message : String(caught)
+        console.error(`watch: ${error}`)
+      }
+      const remaining = (deadline - Date.now()) / 1000
+      if (!events.length && !flag(values, 'once') && remaining > 0) {
+        listen = await watcher.wait(Math.max(1, Math.floor(Math.min(interval, remaining))), listen)
+        continue
+      }
+      watcher.save()
+      if (!events.length) events = [error ? `ERROR ${oneLine(error)}` : 'NO_EVENT']
+      return {
+        data: events.map(line => ({ event: line.split(' ')[0], line })),
+        text: events.join('\n'),
+        exitCode: events[0].startsWith('ERROR') ? 1 : 0
+      }
+    }
+  }
+}
+
+export const githubCommands = [prView, prDiff, prWatch, threadList, threadView, threadReply, threadResolve]

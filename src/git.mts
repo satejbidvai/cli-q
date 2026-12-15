@@ -68,24 +68,37 @@ function currentPr(): PrState | null {
 
 const COMMIT_LIMIT = 30
 
-const branch: Command = {
-  name: 'branch',
-  summary: 'Branch, upstream, ahead/behind the default branch, commits since base, dirty files, PR',
-  usage: 'branch [--stat] [--diff [path...]]',
+const BASE_HELP = 'Base is origin/HEAD (e.g. origin/main). It does not fetch: run `git fetch` first for fresh counts.'
+
+const branchDiff: Command = {
+  name: 'branch diff',
+  summary: 'The committed changes of the branch against the default branch',
+  usage: 'branch diff [path...]',
   help: [
-    'Base is origin/HEAD (e.g. origin/main). It does not fetch: run `git fetch` first for fresh counts.',
-    '--stat and --diff compare base...HEAD (committed work only; dirty files are listed apart).',
-    '--diff takes optional paths to limit the patch.',
-    'Replaces: git status -sb + git log base..HEAD + git rev-list --count + git diff base...HEAD + gh pr view.'
+    BASE_HELP,
+    'Compares base...HEAD: committed work only. Paths limit the patch.',
+    'Replaces: git diff $(git merge-base origin/main HEAD).'
   ],
-  options: { stat: { type: 'boolean' }, diff: { type: 'boolean' } },
-  run(positionals, values): Output {
+  run(positionals): Output {
     const base = baseRef()
-    if (flag(values, 'diff')) {
-      const patch = git('diff', `${base}...HEAD`, '--', ...positionals)
-      return { data: { base, diff: patch }, text: patch || `no committed changes vs ${base}` }
-    }
-    if (positionals.length) throw new UsageError('paths need --diff')
+    const patch = git('diff', `${base}...HEAD`, '--', ...positionals)
+    return { data: { base, diff: patch }, text: patch || `no committed changes vs ${base}` }
+  }
+}
+
+const branchView: Command = {
+  name: 'branch view',
+  summary: 'Branch, upstream, ahead/behind the default branch, commits since base, dirty files, PR',
+  usage: 'branch view [--stat]',
+  help: [
+    BASE_HELP,
+    '--stat adds the diffstat of base...HEAD (committed work only; dirty files are listed apart).',
+    'Replaces: git status -sb + git log base..HEAD + git rev-list --count + git diff --stat + gh pr view.'
+  ],
+  options: { stat: { type: 'boolean' } },
+  run(positionals, values): Output {
+    if (positionals.length) throw new UsageError('branch view takes no paths; use `cli-q branch diff <path...>`')
+    const base = baseRef()
     const name = git('branch', '--show-current')
     const head = git('rev-parse', '--short', 'HEAD')
     const upstreamResult = run('git', ['rev-parse', '--abbrev-ref', '--symbolic-full-name', '@{upstream}'])
@@ -194,10 +207,10 @@ function prsByBranch(branches: string[]): Map<string, { number: number; state: s
   return prs
 }
 
-const wt: Command = {
-  name: 'wt',
+const wtList: Command = {
+  name: 'wt list',
   summary: 'Worktrees with branch, dirty count, and the PR state of each branch',
-  usage: 'wt',
+  usage: 'wt list',
   help: [
     '* marks the worktree you are in. A MERGED or CLOSED PR means the worktree is likely stale.',
     'PR state comes from one GitHub call; without GitHub it prints "pr: unavailable" and lists the rest.',
@@ -226,4 +239,4 @@ const wt: Command = {
   }
 }
 
-export const gitCommands = [branch, wt]
+export const gitCommands = [branchView, branchDiff, wtList]

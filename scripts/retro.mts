@@ -77,7 +77,7 @@ function shellSignatures(command: string): string[] {
     .map(words => {
       const program = path.basename(words[0])
       const rest = words.slice(1).filter(word => !/^[-$"']/.test(word))
-      const depth = program === 'gh' && rest[0] === 'api' ? 2 : SUBCOMMANDS.has(program) ? 1 : 0
+      const depth = (program === 'gh' && rest[0] === 'api') || program === 'cli-q' ? 2 : SUBCOMMANDS.has(program) ? 1 : 0
       const args = rest
         .slice(0, depth)
         .map(word => word.replaceAll(/['"]/g, '').replaceAll(/\b[0-9a-f]{7,40}\b/g, 'SHA').replaceAll(/\d+/g, 'N'))
