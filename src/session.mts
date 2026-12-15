@@ -17,8 +17,6 @@ import {
   UsageError
 } from './lib.mts'
 
-const ROOT = run('git', ['rev-parse', '--show-toplevel']).stdout.trim() || process.cwd()
-
 export interface Session {
   id: string
   agent: string
@@ -45,14 +43,11 @@ interface Parsed {
  */
 interface Source {
   agent: string
-  /** Sessions whose working folder is `root`, a subfolder of it, or a sibling worktree (`<root>-…`). All with no root. */
-  sessions: (root?: string) => Session[]
+  sessions: () => Session[]
   /** User asks and tool calls. Shell commands become `Shell {command}` and file reads `Read {path}`. */
   parse: (session: Session) => Parsed
 }
 
-const inRepo = (cwd: string, root?: string) =>
-  !root || cwd === root || cwd.startsWith(`${root}/`) || cwd.startsWith(`${root}-`)
 const projectOf = (cwd: string) => path.relative(HOME, cwd).replaceAll('/', '-') || '~'
 
 function jsonLines(file: string): Json[] {
@@ -74,22 +69,19 @@ function slugSessions(
   slug: (dir: string) => string,
   files: (dir: string) => { id: string; file: string }[]
 ) {
-  return (agent: string, root?: string): Session[] => {
+  return (agent: string): Session[] => {
     if (!existsSync(base)) return []
-    const prefix = root && slug(root)
     const home = slug(HOME)
-    return readdirSync(base)
-      .filter(name => !prefix || name === prefix || name.startsWith(`${prefix}-`))
-      .flatMap(name => {
-        const project = name.slice(home.length).replace(/^-/, '') || '~'
-        return files(path.join(base, name)).map(({ id, file }) => ({
-          id,
-          agent,
-          project,
-          file,
-          mtime: statSync(file).mtimeMs
-        }))
-      })
+    return readdirSync(base).flatMap(name => {
+      const project = name.slice(home.length).replace(/^-/, '') || '~'
+      return files(path.join(base, name)).map(({ id, file }) => ({
+        id,
+        agent,
+        project,
+        file,
+        mtime: statSync(file).mtimeMs
+      }))
+    })
   }
 }
 
@@ -253,7 +245,7 @@ function parseCodex(session: Session): Parsed {
 }
 
 /** Codex files sessions by date. The working folder is in the `session_meta` first line. */
-function codexSessions(root?: string): Session[] {
+function codexSessions(): Session[] {
   return ['sessions', 'archived_sessions'].flatMap(folder => {
     const base = path.join(CODEX, folder)
     if (!existsSync(base)) return []
@@ -270,7 +262,7 @@ function codexSessions(root?: string): Session[] {
         const payload = get(meta, 'payload')
         const source = str(get(payload, 'thread_source'))
         const cwd = str(get(payload, 'cwd'))
-        if (str(get(meta, 'type')) !== 'session_meta' || (source && source !== 'user') || !inRepo(cwd, root)) return []
+        if (str(get(meta, 'type')) !== 'session_meta' || (source && source !== 'user')) return []
         const id = str(get(payload, 'id')) || path.basename(name, '.jsonl')
         return [{ id, agent: 'codex', project: projectOf(cwd), file, mtime: statSync(file).mtimeMs }]
       })
@@ -290,17 +282,18 @@ function openOpencode(): DatabaseSync {
 }
 
 /** OpenCode 2 keeps sessions in `session_v2` and messages in `session_message`. Child sessions are subagents. */
-function opencodeSessions(root?: string): Session[] {
+function opencodeSessions(): Session[] {
   if (!existsSync(OPENCODE_DB)) return []
   return openOpencode()
     .prepare('select id, directory, time_updated from session_v2 where parent_id is null')
     .all()
-    .flatMap(row => {
-      const cwd = String(row.directory)
-      return inRepo(cwd, root)
-        ? [{ id: String(row.id), agent: 'opencode', project: projectOf(cwd), file: OPENCODE_DB, mtime: Number(row.time_updated) }]
-        : []
-    })
+    .map(row => ({
+      id: String(row.id),
+      agent: 'opencode',
+      project: projectOf(String(row.directory)),
+      file: OPENCODE_DB,
+      mtime: Number(row.time_updated)
+    }))
 }
 
 /** OpenCode renamed `bash` to `shell`, and the `read` input `filePath` to `path`. */
@@ -332,8 +325,8 @@ function parseOpencode(session: Session): Parsed {
 }
 
 const SOURCES: Source[] = [
-  { agent: 'cursor', sessions: root => cursorSessions('cursor', root), parse: parseAnthropic },
-  { agent: 'claude', sessions: root => claudeSessions('claude', root), parse: parseAnthropic },
+  { agent: 'cursor', sessions: () => cursorSessions('cursor'), parse: parseAnthropic },
+  { agent: 'claude', sessions: () => claudeSessions('claude'), parse: parseAnthropic },
   { agent: 'codex', sessions: codexSessions, parse: parseCodex },
   { agent: 'opencode', sessions: opencodeSessions, parse: parseOpencode }
 ]
@@ -342,11 +335,11 @@ export const AGENTS = SOURCES.map(source => source.agent)
 const warn = (agent: string, error: unknown) =>
   console.error(`warning: skipped ${agent} sessions: ${error instanceof Error ? error.message : String(error)}`)
 
-/** Sessions of the current repo, or of every project with `all`. A source that fails is skipped with a warning. */
-export function listSessions(agent?: string, all = false): Session[] {
+/** Sessions of every project. A source that fails is skipped with a warning. */
+export function listSessions(agent?: string): Session[] {
   return SOURCES.filter(source => !agent || source.agent === agent).flatMap(source => {
     try {
-      return source.sessions(all ? undefined : ROOT)
+      return source.sessions()
     } catch (error) {
       warn(source.agent, error)
       return []
@@ -364,30 +357,83 @@ export function parseSession(session: Session): Parsed {
   }
 }
 
-const history: Command = {
-  name: 'history search',
-  summary: `Search past ${AGENTS.join(', ')} sessions for this repo by what the user asked (or, --tools, what was run)`,
-  usage: `history search <regex> [--tools] [--agent ${AGENTS.join('|')}] [-n 15]`,
+const DEJA_STRINGS = ['harness', 'project', 'since', 'role', 'session', 'limit', 'sort']
+const DEJA_FLAGS = ['all', 're', 'rebuild']
+
+const sessionSearch: Command = {
+  name: 'session search',
+  summary: 'Search past sessions of all agents and projects by topic, ranked by relevance (through deja)',
+  usage: 'session search <words> [--re] [--harness cursor|claude|codex|...] [--project name] [--since 30d] [--role user|assistant|command|...] [--limit 15] [--sort date] [--all] [--rebuild]',
   help: [
-    'Prints agent, session id, date, first ask, and the matching snippet, newest first.',
-    'Claude slash commands match as `/name args` (e.g. history search "pr-review.*18072").',
-    'A regex that starts with - goes after --, with all options before it: history search --tools -n 50 -- "--attach".',
-    'Cite a Cursor session to the user as [title](<session id>). Replaces: rg/python over transcript *.jsonl.'
+    'Prints the match tier, then agent, full session id, date, project and title of each hit, with its best snippet.',
+    'Tier `relevance` means no session holds every word: hits marked `strict` hold every word, the rest are the nearest sessions.',
+    '--re treats the query as a regex. Flags pass through to `deja search`. Sessions from the last minutes can be missing.',
+    'For exact shell commands, MCP calls and file reads, use `cli-q call search <regex>`.',
+    'Cite a Cursor session to the user as [title](<session id>).'
   ],
-  options: { tools: { type: 'boolean' }, agent: { type: 'string' }, n: { type: 'string', short: 'n' } },
+  options: Object.fromEntries([
+    ...DEJA_STRINGS.map(name => [name, { type: 'string' as const }]),
+    ...DEJA_FLAGS.map(name => [name, { type: 'boolean' as const }])
+  ]),
   run(positionals, values) {
-    if (!positionals[0]) throw new UsageError('history search needs a regex')
+    if (positionals.length === 0) throw new UsageError('session search needs a query')
+    const args = ['search', '--json']
+    for (const name of DEJA_STRINGS) {
+      const value = option(values, name)
+      if (value !== undefined) args.push(`--${name}`, value)
+    }
+    for (const name of DEJA_FLAGS) if (flag(values, name)) args.push(`--${name}`)
+    const result = run('deja', [...args, '--', positionals.join(' ')])
+    if (result.status !== 0) throw new Error(`deja search failed: ${(result.stderr || result.stdout).trim().slice(0, 500)}`)
+    const data = parseJson(result.stdout)
+    const strict = get(data, 'strict')
+    const lines = [
+      `matching sessions: ${str(get(data, 'total')) || '0'}, tier ${str(get(data, 'tier'))}${strict ? `, ${str(strict)} hold every word` : ''}`
+    ]
+    for (const hit of list(get(data, 'hits'))) {
+      const session = get(hit, 'session')
+      lines.push(
+        [
+          str(get(session, 'harness')),
+          str(get(session, 'id')),
+          str(get(session, 'updated')).slice(0, 10),
+          str(get(session, 'project')),
+          `"${oneLine(str(get(session, 'title')), 80)}"`,
+          get(hit, 'strict') === true ? 'strict' : ''
+        ]
+          .filter(Boolean)
+          .join(' '),
+        `  ${oneLine(str(get(hit, 'snippets', 0)), 200)}`
+      )
+    }
+    return { data, text: lines.join('\n') }
+  }
+}
+
+const callSearch: Command = {
+  name: 'call search',
+  summary: `Search past tool calls of ${AGENTS.join(', ')} in all projects by regex: shell commands, MCP calls, file reads`,
+  usage: `call search <regex> [--harness ${AGENTS.join('|')}] [--limit 15]`,
+  help: [
+    'Each call matches as `<tool> <input JSON>`: `Shell {"command":…}`, `Read {"path":…}`, `CallDynamicTool {…}`, `mcp__server__tool {…}`.',
+    'Prints agent, session id, date, first ask and the matching call, newest session first.',
+    'A regex that starts with - goes after --, with all options before it: call search --limit 50 -- "--attach".',
+    'To find sessions by topic or by what the user asked, use `cli-q session search <words>`.',
+    'Cite a Cursor session to the user as [title](<session id>).'
+  ],
+  options: { harness: { type: 'string' }, limit: { type: 'string' } },
+  run(positionals, values) {
+    if (!positionals[0]) throw new UsageError('call search needs a regex')
     const pattern = new RegExp(positionals[0], 'i')
-    const limit = Number(option(values, 'n') ?? 15)
-    const agent = option(values, 'agent')
-    if (agent !== undefined && !AGENTS.includes(agent)) throw new UsageError(`unknown agent: ${agent}`)
+    const limit = Number(option(values, 'limit') ?? 15)
+    const agent = option(values, 'harness')
+    if (agent !== undefined && !AGENTS.includes(agent)) throw new UsageError(`unknown harness: ${agent}`)
     const hits: Json[] = []
     const lines: string[] = []
     for (const session of listSessions(agent).toSorted((a, b) => b.mtime - a.mtime)) {
       if (hits.length >= limit) break
       const { asks, calls } = parseSession(session)
-      const tools = flag(values, 'tools') ? calls.map(call => `${call.name} ${JSON.stringify(call.input)}`) : []
-      const match = [...asks, ...tools].find(text => pattern.test(text))
+      const match = calls.map(call => `${call.name} ${JSON.stringify(call.input)}`).find(text => pattern.test(text))
       if (!match) continue
       const at = Math.max(0, (pattern.exec(match)?.index ?? 0) - 40)
       const date = new Date(session.mtime).toISOString().slice(0, 10)
@@ -403,8 +449,9 @@ const history: Command = {
         match: oneLine(match.slice(at), 300)
       })
     }
-    return { data: hits, text: lines.join('\n') || `history: no session matches /${positionals[0]}/` }
+    return { data: hits, text: lines.join('\n') || `call: no tool call matches /${positionals[0]}/` }
   }
 }
 
-export const sessionCommands = [history]
+export const sessionCommands = [sessionSearch, callSearch]
+

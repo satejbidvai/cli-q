@@ -15,7 +15,7 @@ const listing = (commands: Command[]): string[] =>
 function overview(noun?: string): string {
   const commands = noun ? COMMANDS.filter(command => command.name.startsWith(`${noun} `)) : COMMANDS
   return [
-    `cli-q ${noun ?? '<noun>'} <verb> [args] [--json] [--help]   (run inside the repo you are asking about)`,
+    `cli-q ${noun ?? '<noun>'} <verb> [args] [--json] [--help]   (run pr, thread, branch and wt commands inside their repo)`,
     ...listing(commands)
   ].join('\n')
 }

@@ -132,7 +132,7 @@ function count(group: Map<string, Row>, signature: string, session: string, proj
 }
 
 const since = Date.now() - Number(values.since) * 86_400_000
-const sessions = listSessions(undefined, true).filter(session => session.mtime >= since)
+const sessions = listSessions().filter(session => session.mtime >= since)
 for (const session of sessions) {
   for (const call of parseSession(session).calls) {
     const command = str(get(call.input, 'command'))

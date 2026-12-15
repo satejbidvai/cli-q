@@ -4,7 +4,7 @@ My personal CLI for coding agents (Cursor, Claude Code, Codex). Each command giv
 
 ## Install
 
-Requires Node 22.18+ and [`gh`](https://cli.github.com/) signed in with `gh auth login`.
+Requires Node 22.18+, [`gh`](https://cli.github.com/) signed in with `gh auth login`, and [`deja`](https://github.com/vshulcz/deja-vu) (`brew install deja-vu`) for `session search`. Do not run `deja install`: `cli-q` only calls `deja search`.
 
 ```bash
 git clone https://github.com/satejbidvai/cli-q.git ~/Work/Personal/cli-q
@@ -23,12 +23,12 @@ Agents use the tool only when their global instructions name it. Add these lines
   - Review threads: `cli-q thread list|view|reply|resolve`
   - Branch vs the default branch, and worktrees: `cli-q branch view|diff`, `cli-q wt list`
   - Jira tickets and Harness CI failures: `cli-q jira view|search`, `cli-q harness logs <link>`
-  - Past agent sessions (Cursor, Claude Code, Codex, OpenCode): `cli-q history search <regex>`
+  - Past agent sessions: `cli-q session search <words>` (by topic) and `cli-q call search <regex>` (exact shell commands, MCP calls and file reads)
 ```
 
 ## Commands
 
-Every command is `cli-q <noun> <verb>`. `cli-q <noun>` lists the verbs of a noun. Run each command inside the repo it is about. Add `--json` for JSON output, and `--help` for full usage.
+Every command is `cli-q <noun> <verb>`. `cli-q <noun>` lists the verbs of a noun. Run the `pr`, `thread`, `branch` and `wt` commands inside the repo they are about. Add `--json` for JSON output, and `--help` for full usage.
 
 ### PRs
 
@@ -59,7 +59,8 @@ These commands run `executor call`, the CLI that ships with the Executor desktop
 
 ### Sessions
 
-- **history search**: Search past Cursor, Claude Code, Codex and OpenCode sessions of the current repo by what the user asked, or with `--tools`, by what the agent ran.
+- **session search**: Search past sessions of all agents and projects by topic, ranked by relevance. It calls `deja search` and shows full session ids. `--re` takes a regex.
+- **call search**: Search past tool calls of Cursor, Claude Code, Codex and OpenCode in all projects by regex: shell commands, MCP calls and file reads. Use it for what `deja` does not index: it keeps only build, test, git and package commands, and no MCP call arguments.
 
 ## Local development
 
@@ -70,7 +71,7 @@ To add a command, write a `Command` (see `src/lib.mts`) in its group file under 
 Each command:
 
 - Is named `<noun> <verb>`. Use a verb that the other nouns already use (`list`, `view`, `diff`, `search`, `watch`). Add a new verb only when no existing one fits.
-- Gives short output for agents, supports `--json` and `--help`, exits with 0 or 1, and adds no dependencies.
+- Gives short output for agents, supports `--json` and `--help`, and exits with 0 or 1.
 
 ## Retro
 
