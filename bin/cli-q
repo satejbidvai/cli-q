@@ -1,0 +1,3 @@
+#!/bin/sh
+# Answers for coding agents. Source: ../src/. Run `cli-q --help`.
+exec node "$(dirname "$(readlink -f "$0")")/../src/main.mts" "$@"
