@@ -1,10 +1,21 @@
 import { spawnSync, type SpawnSyncOptions } from 'node:child_process'
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
+import path from 'node:path'
 import type { ParseArgsOptionsConfig } from 'node:util'
 import { stripVTControlCharacters } from 'node:util'
 
 export const HOME = homedir()
+
+/** Org values (Jira site, tool paths) live here, outside git. `.env.example` lists the keys. */
+const ENV_FILE = path.join(import.meta.dirname, '..', '.env')
+if (existsSync(ENV_FILE)) process.loadEnvFile(ENV_FILE)
+
+export function env(name: string): string {
+  const value = process.env[name]?.trim()
+  if (!value) throw new Error(`set ${name} in ${ENV_FILE} (see .env.example)`)
+  return value
+}
 
 export type Json = string | number | boolean | null | Json[] | { [key: string]: Json }
 
@@ -99,4 +110,17 @@ export function option(
 ): string | undefined {
   const value = values[key]
   return typeof value === 'string' ? value : undefined
+}
+
+/** A whole-number option of at least `min`; anything else is a usage error. */
+export function intOption(
+  values: Record<string, string | boolean | string[] | undefined>,
+  key: string,
+  fallback: number,
+  min = 1
+): number {
+  const raw = option(values, key)
+  const value = raw === undefined ? fallback : Number(raw)
+  if (!Number.isInteger(value) || value < min) throw new UsageError(`--${key} must be a whole number of at least ${min}`)
+  return value
 }

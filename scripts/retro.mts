@@ -1,7 +1,7 @@
 /**
  * Retro input: the shell commands, MCP tools and file reads that repeat across
  * the sessions of all agents in src/session.mts. See RETRO.md.
- * Usage: node scripts/retro.mts [--since 30] [--min 3] [-n 30] [--json]
+ * Usage: node scripts/retro.mts [--since 30] [--min 3] [--limit 30] [--json]
  */
 import path from 'node:path'
 import { parseArgs } from 'node:util'
@@ -12,7 +12,7 @@ const { values } = parseArgs({
   options: {
     since: { type: 'string', default: '30' },
     min: { type: 'string', default: '3' },
-    n: { type: 'string', short: 'n', default: '30' },
+    limit: { type: 'string', short: 'n', default: '30' },
     json: { type: 'boolean' },
     help: { type: 'boolean', short: 'h' }
   }
@@ -21,9 +21,9 @@ const { values } = parseArgs({
 if (values.help) {
   console.log(
     [
-      'node scripts/retro.mts [--since 30] [--min 3] [-n 30] [--json]',
+      'node scripts/retro.mts [--since 30] [--min 3] [--limit 30] [--json]',
       'Counts repeated shell commands, MCP tools and file reads in all sessions of the last --since days.',
-      'Shows the top -n of each group that occur in at least --min sessions, most sessions first.',
+      'Shows the top --limit (or -n) of each group that occur in at least --min sessions, most sessions first.',
       'Rows marked (cli-q) already use cli-q. See RETRO.md for what to do with the output.'
     ].join('\n')
   )
@@ -150,7 +150,7 @@ for (const session of sessions) {
 }
 
 const min = Number(values.min)
-const limit = Number(values.n)
+const limit = Number(values.limit)
 const top = (group: Map<string, Row>) =>
   [...group.values()]
     .filter(row => row.sessions.size >= min)

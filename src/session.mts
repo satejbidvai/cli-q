@@ -6,6 +6,7 @@ import {
   flag,
   get,
   HOME,
+  intOption,
   type Json,
   list,
   oneLine,
@@ -413,41 +414,49 @@ const sessionSearch: Command = {
 const callSearch: Command = {
   name: 'call search',
   summary: `Search past tool calls of ${AGENTS.join(', ')} in all projects by regex: shell commands, MCP calls, file reads`,
-  usage: `call search <regex> [--harness ${AGENTS.join('|')}] [--limit 15]`,
+  usage: `call search <regex> [--harness ${AGENTS.join('|')}] [--since 7d] [--per-session 1] [--limit 15]`,
   help: [
     'Each call matches as `<tool> <input JSON>`: `Shell {"command":…}`, `Read {"path":…}`, `CallDynamicTool {…}`, `mcp__server__tool {…}`.',
-    'Prints agent, session id, date, first ask and the matching call, newest session first.',
+    'Prints agent, session id, date, first ask and the matching calls, newest session first.',
+    '--since keeps sessions active in the last N days. --per-session prints up to N matches of each session.',
+    '--limit counts sessions. --json gives each match in full.',
     'A regex that starts with - goes after --, with all options before it: call search --limit 50 -- "--attach".',
     'To find sessions by topic or by what the user asked, use `cli-q session search <words>`.',
     'Cite a Cursor session to the user as [title](<session id>).'
   ],
-  options: { harness: { type: 'string' }, limit: { type: 'string' } },
+  options: {
+    harness: { type: 'string' },
+    limit: { type: 'string' },
+    since: { type: 'string' },
+    'per-session': { type: 'string' }
+  },
   run(positionals, values) {
     if (!positionals[0]) throw new UsageError('call search needs a regex')
     const pattern = new RegExp(positionals[0], 'i')
-    const limit = Number(option(values, 'limit') ?? 15)
+    const limit = intOption(values, 'limit', 15)
+    const perSession = intOption(values, 'per-session', 1)
+    const since = option(values, 'since')
+    const days = since === undefined ? 0 : Number(since.replace(/d$/, ''))
+    if (!(days >= 0)) throw new UsageError('--since must be a number of days, e.g. 7 or 7d')
+    const cutoff = days ? Date.now() - days * 86_400_000 : 0
     const agent = option(values, 'harness')
     if (agent !== undefined && !AGENTS.includes(agent)) throw new UsageError(`unknown harness: ${agent}`)
     const hits: Json[] = []
     const lines: string[] = []
     for (const session of listSessions(agent).toSorted((a, b) => b.mtime - a.mtime)) {
-      if (hits.length >= limit) break
+      if (hits.length >= limit || session.mtime < cutoff) break
       const { asks, calls } = parseSession(session)
-      const match = calls.map(call => `${call.name} ${JSON.stringify(call.input)}`).find(text => pattern.test(text))
-      if (!match) continue
-      const at = Math.max(0, (pattern.exec(match)?.index ?? 0) - 40)
+      const matches = calls
+        .map(call => `${call.name} ${JSON.stringify(call.input)}`)
+        .filter(text => pattern.test(text))
+        .slice(0, perSession)
+      if (!matches.length) continue
       const date = new Date(session.mtime).toISOString().slice(0, 10)
       lines.push(
         `${session.agent} ${session.id} ${date} "${oneLine(asks[0] ?? '', 80)}"`,
-        `  … ${oneLine(match.slice(at), 140)}`
+        ...matches.map(match => `  … ${oneLine(match.slice(Math.max(0, (pattern.exec(match)?.index ?? 0) - 40)), 140)}`)
       )
-      hits.push({
-        agent: session.agent,
-        id: session.id,
-        date,
-        firstAsk: oneLine(asks[0] ?? '', 200),
-        match: oneLine(match.slice(at), 300)
-      })
+      hits.push({ agent: session.agent, id: session.id, date, firstAsk: oneLine(asks[0] ?? '', 200), matches })
     }
     return { data: hits, text: lines.join('\n') || `call: no tool call matches /${positionals[0]}/` }
   }

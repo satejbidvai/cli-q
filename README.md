@@ -18,23 +18,23 @@ cli-q --help
 Agents use the tool only when their global instructions name it. Add these lines to your global `AGENTS.md`:
 
 ```md
-- `cli-q` replaces raw `gh`, transcript searches, and Executor reads of Jira and Harness. Run `cli-q <noun>` to list its verbs:
+- For the tasks below, use `cli-q` instead of `gh`, transcript searches, or Executor reads. Run `cli-q <noun>` to list its verbs:
   - PRs: `cli-q pr view|diff|watch`. To wait for any PR news (comments, reviews, CI, conflicts, merge): `cli-q pr watch`
   - Review threads: `cli-q thread list|view|reply|resolve`
   - Branch vs the default branch, and worktrees: `cli-q branch view|diff`, `cli-q wt list`
-  - Jira tickets and Harness CI failures: `cli-q jira view|search`, `cli-q harness logs <link>`
+  - Jira tickets and Harness CI failures: `cli-q jira view|search|create|move`, `cli-q harness logs <link>`
   - Past agent sessions: `cli-q session search <words>` (by topic) and `cli-q call search <regex>` (exact shell commands, MCP calls and file reads)
 ```
 
 ## Commands
 
-Every command is `cli-q <noun> <verb>`. `cli-q <noun>` lists the verbs of a noun. Run the `pr`, `thread`, `branch` and `wt` commands inside the repo they are about. Add `--json` for JSON output, and `--help` for full usage.
+Every command is `cli-q <noun> <verb>`. `cli-q <noun>` lists the verbs of a noun. Run the `branch` and `wt` commands inside the repo they are about. The `pr` and `thread` commands also work from any folder when you give them a URL. Add `--json` for JSON output, and `--help` for full usage.
 
 ### PRs
 
 - **pr view**: PR header, labels, checks, thread counts and changed files.
 - **pr diff**: The patch of a PR. Path arguments keep only the matching files.
-- **pr watch**: Blocks until the PR has news, then prints one event per line: new comments and reviews, failed or green CI, conflicts, merge or close. It remembers what it reported, so each run gives only new events.
+- **pr watch**: Blocks until the PR has news, then prints one event per line: new comments and reviews, failed or green CI, conflicts, merge or close. It remembers what it reported, so each run gives only new events. It waits up to 840 seconds by default (`--timeout`). It reports green CI only after CI has posted its checks for the new commit.
 
 ### Review threads
 
@@ -51,16 +51,18 @@ Every command is `cli-q <noun> <verb>`. `cli-q <noun>` lists the verbs of a noun
 
 ### Jira and Harness (through Executor)
 
-These commands run `executor call`, the CLI that ships with the Executor desktop app. They only read. Each one saves the whole reply under `/tmp/cli-q/` and prints the path on its last line. The Executor path, Jira site and tool paths are constants at the top of `src/executor.mts`.
+These commands run `executor call`, the CLI that ships with the Executor desktop app. All of them only read, except `jira create` and `jira move`. Each one saves the whole reply under `/tmp/cli-q/` and prints the path on its last line. The Executor path, the Jira site, project and sprint field, and the tool paths come from a git-ignored `.env` at the repo root: copy `.env.example` and fill it in.
 
 - **jira view**: A ticket's summary, status, links, description and last comments. With no key, it uses the key in the branch name.
 - **jira search**: The issues that match a JQL query.
-- **harness logs**: Why a Harness CI run failed: every failed step, and the last lines of each failed log. `--grep` shows matching lines instead.
+- **jira create**: Creates tickets in your active sprint, under `--parent` (a key, or words of an open epic's summary), assigned to you. It stops on a likely duplicate (`--force` creates anyway), and checks the parent and sprint of each new ticket. `--file` creates many in one call. Team details, such as the default epic, belong in the skill that calls it.
+- **jira move**: Moves a ticket to a status by name (`review`, `done`). It finds the transition id, and fills a required Resolution (`--resolution`, default `Done`). With no key, it uses the key in the branch name.
+- **harness logs**: Why a Harness CI run failed: every failed step, and the last lines of each failed log. `--grep` shows matching lines instead. While the run continues, it prints `RUNNING` and exits 1, because Harness gives logs only after the run ends.
 
 ### Sessions
 
 - **session search**: Search past sessions of all agents and projects by topic, ranked by relevance. It calls `deja search` and shows full session ids. `--re` takes a regex.
-- **call search**: Search past tool calls of Cursor, Claude Code, Codex and OpenCode in all projects by regex: shell commands, MCP calls and file reads. Use it for what `deja` does not index: it keeps only build, test, git and package commands, and no MCP call arguments.
+- **call search**: Search past tool calls of Cursor, Claude Code, Codex and OpenCode in all projects by regex: shell commands, MCP calls and file reads. Use it for what `deja` does not index: it keeps only build, test, git and package commands, and no MCP call arguments. `--since` keeps recent sessions, and `--per-session` shows more than one match from each session.
 
 ## Local development
 
