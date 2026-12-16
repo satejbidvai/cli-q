@@ -19,5 +19,5 @@ A retro finds the work that agents repeat across sessions and turns it into `cli
    - An existing command or flag cannot do it. If one can, extend that command.
 4. Tell a subagent to do an independent review of the shortlist. Remove the candidates that it rejects with a good reason.
 5. Show the final list to the user. Build only the candidates that the user approves.
-6. For each new command, obey the rules in [Local development](README.md#local-development): short output for agents, `--json`, `--help`, exit code 0 or 1. Update `README.md` and the pointer lines in `~/AGENTS.md`.
+6. Build each new command with the steps in [`AGENTS.md`](AGENTS.md#add-or-change-a-command).
 7. Run `node scripts/retro.mts --min 1 --limit 1000 | rg cli-q` to see how often agents used each `cli-q` command. If agents did not use a command, remove it when the user agrees.

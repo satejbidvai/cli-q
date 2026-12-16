@@ -66,14 +66,7 @@ These commands run `executor call`, the CLI that ships with the Executor desktop
 
 ## Local development
 
-This repo is the source of truth. `~/.local/bin/cli-q` is a symlink to `bin/cli-q`, so edits here are instantly live. Node runs the `.mts` files directly, with no build step.
-
-To add a command, write a `Command` (see `src/lib.mts`) in its group file under `src/`, and add the group to `COMMANDS` in `src/main.mts`. Then update this README and the pointer lines in `~/AGENTS.md`: agents do not find a command that the pointer does not name.
-
-Each command:
-
-- Is named `<noun> <verb>`. Use a verb that the other nouns already use (`list`, `view`, `diff`, `search`, `watch`). Add a new verb only when no existing one fits.
-- Gives short output for agents, supports `--json` and `--help`, and exits with 0 or 1.
+`~/.local/bin/cli-q` is a symlink to `bin/cli-q`, so edits here are live at once. The rules for changes are in [`AGENTS.md`](AGENTS.md).
 
 ## Retro
 
