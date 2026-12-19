@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { after, describe, test } from 'node:test'
-import { executorCommands } from '../src/executor.mts'
+import { executorCommands, harnessUrl } from '../src/executor.mts'
 import { gitCommands } from '../src/git.mts'
 import { githubCommands } from '../src/github.mts'
 import { sessionCommands } from '../src/session.mts'
@@ -176,6 +176,20 @@ describe('bad input fails cleanly', () => {
       const { status, stderr } = cli(...command.name.split(' '), '--json')
       assert.ok(status === 0 || status === 1, `exit ${status}`)
       assertNoCrash(stderr)
+    })
+  }
+})
+
+describe('harness links', () => {
+  const plain = 'https://app.harness.io/ng/account/A/ci/orgs/default/projects/P/pipelines/L/executions/E/pipeline'
+  for (const link of [
+    plain,
+    'https://app.harness.io/ng/#/account/A/ci/orgs/default/projects/P/pipelines/L/executions/E/pipeline',
+    'https://app.harness.io/ng/account/A/module/ci/orgs/default/projects/P/pipelines/L/executions/E/pipeline?stage=S',
+    'https://app.harness.io/ng/account/A/ci/orgs/default/projects/P/pipelines/L/deployments/E/pipeline'
+  ]) {
+    test(`normalizes ${link}`, () => {
+      assert.deepEqual(harnessUrl(link), { url: plain, executionId: 'E' })
     })
   }
 })

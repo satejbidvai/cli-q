@@ -21,7 +21,7 @@ Agents use the tool only when their global instructions name it. Add these lines
 - For the tasks below, use `cli-q` instead of `gh`, transcript searches, or Executor reads. Run `cli-q <noun>` to list its verbs:
   - PRs: `cli-q pr view|diff|watch`. To wait for any PR news (comments, reviews, CI, conflicts, merge): `cli-q pr watch`
   - Review threads: `cli-q thread list|view|reply|resolve`
-  - Branch vs the default branch, and worktrees: `cli-q branch view|diff`, `cli-q wt list`
+  - Branch vs the default branch, and worktrees: `cli-q branch view`, `cli-q wt list`
   - Jira tickets and Harness CI failures: `cli-q jira view|search|create|move`, `cli-q harness logs <link>`
   - Past agent sessions: `cli-q session search <words>` (by topic) and `cli-q call search <regex>` (exact shell commands, MCP calls and file reads)
 ```
@@ -46,7 +46,6 @@ Every command is `cli-q <noun> <verb>`. `cli-q <noun>` lists the verbs of a noun
 ### Branches and worktrees
 
 - **branch view**: Branch, upstream, ahead/behind the default branch, commits since the base, dirty files and the PR. `--stat` adds the diffstat.
-- **branch diff**: The committed changes of the branch against the default branch.
 - **wt list**: Worktrees with their branch, dirty count and PR state. Read-only.
 
 ### Jira and Harness (through Executor)

@@ -70,22 +70,6 @@ const COMMIT_LIMIT = 30
 
 const BASE_HELP = 'Base is origin/HEAD (e.g. origin/main). It does not fetch: run `git fetch` first for fresh counts.'
 
-const branchDiff: Command = {
-  name: 'branch diff',
-  summary: 'The committed changes of the branch against the default branch',
-  usage: 'branch diff [path...]',
-  help: [
-    BASE_HELP,
-    'Compares base...HEAD: committed work only. Paths limit the patch.',
-    'Replaces: git diff $(git merge-base origin/main HEAD).'
-  ],
-  run(positionals): Output {
-    const base = baseRef()
-    const patch = git('diff', `${base}...HEAD`, '--', ...positionals)
-    return { data: { base, diff: patch }, text: patch || `no committed changes vs ${base}` }
-  }
-}
-
 const branchView: Command = {
   name: 'branch view',
   summary: 'Branch, upstream, ahead/behind the default branch, commits since base, dirty files, PR',
@@ -97,7 +81,7 @@ const branchView: Command = {
   ],
   options: { stat: { type: 'boolean' } },
   run(positionals, values): Output {
-    if (positionals.length) throw new UsageError('branch view takes no paths; use `cli-q branch diff <path...>`')
+    if (positionals.length) throw new UsageError('branch view takes no paths; use `git diff <base>...HEAD -- <path...>`')
     const base = baseRef()
     const name = git('branch', '--show-current')
     const head = git('rev-parse', '--short', 'HEAD')
@@ -239,4 +223,4 @@ const wtList: Command = {
   }
 }
 
-export const gitCommands = [branchView, branchDiff, wtList]
+export const gitCommands = [branchView, wtList]

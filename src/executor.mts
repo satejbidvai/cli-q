@@ -545,10 +545,10 @@ function branchKey(): string {
 }
 
 const HARNESS_URL =
-  /\/account\/([^/]+)\/([^/]+)\/orgs\/([^/]+)\/projects\/([^/]+)\/pipelines\/([^/]+)\/(?:executions|deployments)\/([^/?#]+)/
+  /\/account\/([^/]+)\/(?:module\/)?([^/]+)\/orgs\/([^/]+)\/projects\/([^/]+)\/pipelines\/([^/]+)\/(?:executions|deployments)\/([^/?#]+)/
 
-/** Harness links come in several forms (`/ng/#/account/...`, `?stage=...`); diagnose accepts only the plain one. */
-function harnessUrl(arg: string): { url: string; executionId: string } {
+/** Harness links come in several forms (`/ng/#/account/...`, `/module/ci/`, `?stage=...`); diagnose accepts only the plain one. */
+export function harnessUrl(arg: string): { url: string; executionId: string } {
   const match = HARNESS_URL.exec(arg)
   if (!match) throw new UsageError(`not a Harness execution link: ${arg}`)
   const [, account, module, org, project, pipeline, executionId] = match

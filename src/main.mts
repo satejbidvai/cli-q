@@ -46,7 +46,8 @@ async function main(argv: string[]): Promise<number> {
     console.error(`unknown command: ${noun} ${verb}\n${overview(noun)}`)
     return 1
   }
-  let json = false
+  const end = rest.indexOf('--')
+  let json = (end === -1 ? rest : rest.slice(0, end)).includes('--json')
   try {
     const { values, positionals } = parseArgs({
       args: rest,
